@@ -5,10 +5,12 @@ import (
 	"sync"
 
 	"github.com/cargadgetd/music/internal/player"
+	"github.com/mrcyjanek/cargadgetd_sdk/cfg"
 )
 
 const (
 	musicSetBackend = iota
+	musicSetEnabled
 	musicSetCount
 )
 
@@ -20,17 +22,61 @@ var (
 func musicSettingsCount() int { return musicSetCount }
 
 func musicSettingsLabel(i int) string {
-	if i == musicSetBackend {
+	switch i {
+	case musicSetBackend:
 		return "Music"
+	case musicSetEnabled:
+		return "Enabled"
+	default:
+		return ""
 	}
-	return ""
 }
 
 func musicSettingsType(i int) int {
-	if i == musicSetBackend {
+	switch i {
+	case musicSetBackend:
 		return 1
+	case musicSetEnabled:
+		return 0
+	default:
+		return -1
 	}
-	return -1
+}
+
+func musicEnabled() bool {
+	on, ok := cfg.OwnBool("music", "enabled")
+	if !ok {
+		return true
+	}
+	return on
+}
+
+func musicSettingsGetBool(i int) int {
+	if i != musicSetEnabled || !musicEnabled() {
+		return 0
+	}
+	return 1
+}
+
+func musicSettingsSetBool(i, v int) int {
+	musicClear()
+	if i != musicSetEnabled {
+		return musicFail("not a bool")
+	}
+	if v != 0 && v != 1 {
+		return musicFail("not a bool")
+	}
+	val := "off"
+	if v == 1 {
+		val = "on"
+	}
+	if err := cfg.OwnSet("music", "enabled", val); err != nil {
+		return musicFail(err.Error())
+	}
+	if v == 0 {
+		app.releaseLive()
+	}
+	return 0
 }
 
 func musicSettingsEnums(i int) string {

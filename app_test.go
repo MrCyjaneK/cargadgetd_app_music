@@ -56,14 +56,14 @@ func TestCardSitsBottomRightAndStaysClearWhenIdle(t *testing.T) {
 	c.src = idleSource{}
 	c.mu.Unlock()
 	dst := image.NewRGBA(image.Rect(0, 0, 400, 300))
-	c.draw(dst)
+	c.draw(dst, attnOverlay)
 	if dst.RGBAAt(10, 10).A != 0 {
 		t.Fatal("idle card painted")
 	}
 	c.mu.Lock()
 	c.src = &recSource{}
 	c.mu.Unlock()
-	c.draw(dst)
+	c.draw(dst, attnOverlay)
 	if dst.RGBAAt(10, 10).A != 0 {
 		t.Fatal("card covered the top left")
 	}
@@ -131,7 +131,7 @@ func TestCoverSitsInTheCorner(t *testing.T) {
 	}}
 	c.mu.Unlock()
 	dst := image.NewRGBA(image.Rect(0, 0, 400, 300))
-	c.draw(dst)
+	c.draw(dst, attnOverlay)
 	if dst.RGBAAt(10, 10).A != 0 {
 		t.Fatal("cover painted the top left")
 	}
@@ -151,12 +151,12 @@ func TestSheetOpensFromTheBodyAndClosesOutside(t *testing.T) {
 	c.src = rec
 	c.mu.Unlock()
 	dst := image.NewRGBA(image.Rect(0, 0, 800, 480))
-	c.draw(dst)
+	c.draw(dst, attnOverlay)
 	if dst.RGBAAt(10, 10).A != 0 {
 		t.Fatal("sheet open before a tap")
 	}
 	tapObj(t, c, c.pauseBtn)
-	c.draw(dst)
+	c.draw(dst, attnOverlay)
 	if dst.RGBAAt(10, 10).A != 0 {
 		t.Fatal("transport opened the sheet")
 	}
@@ -164,7 +164,7 @@ func TestSheetOpensFromTheBodyAndClosesOutside(t *testing.T) {
 		t.Fatalf("cmds %v", rec.cmds)
 	}
 	tapObj(t, c, c.names)
-	c.draw(dst)
+	c.draw(dst, attnOverlay)
 	if dst.RGBAAt(10, 10).A == 0 {
 		t.Fatal("body tap left the corner clear")
 	}
@@ -196,7 +196,7 @@ func TestSheetOpensFromTheBodyAndClosesOutside(t *testing.T) {
 		t.Fatalf("first goto %v", rec.gotos)
 	}
 	rec.tr = player.Track{ID: "/mock/0", Title: "Ghost Signal", Artist: "Mira Vale", Status: "Playing"}
-	c.draw(dst)
+	c.draw(dst, attnOverlay)
 	second := false
 	for dy := 28; dy < 220; dy += 8 {
 		tapAt(x, int(listAt.Y)+dy)
@@ -210,7 +210,7 @@ func TestSheetOpensFromTheBodyAndClosesOutside(t *testing.T) {
 	}
 	c.touch(8, 8, 1)
 	c.touch(8, 8, 0)
-	c.draw(dst)
+	c.draw(dst, attnOverlay)
 	if dst.RGBAAt(10, 10).A != 0 {
 		t.Fatal("tap outside left the sheet up")
 	}
@@ -222,7 +222,7 @@ func TestDragOnTheCardDoesNotOpen(t *testing.T) {
 	c.src = &recSource{}
 	c.mu.Unlock()
 	dst := image.NewRGBA(image.Rect(0, 0, 400, 300))
-	c.draw(dst)
+	c.draw(dst, attnOverlay)
 	pos, ok := absPos(c.kit.Canvas().Content(), c.names, fyne.NewPos(0, 0))
 	if !ok {
 		t.Fatal("title missing")
@@ -231,7 +231,7 @@ func TestDragOnTheCardDoesNotOpen(t *testing.T) {
 	c.touch(x, y, 1)
 	c.touch(x+40, y, 2)
 	c.touch(x+40, y, 0)
-	c.draw(dst)
+	c.draw(dst, attnOverlay)
 	if dst.RGBAAt(10, 10).A != 0 {
 		t.Fatal("drag opened the sheet")
 	}
@@ -327,6 +327,75 @@ func TestNowPlayingSnapshot(t *testing.T) {
 	}
 	if decoded.Bounds().Dx() != 400 || decoded.Bounds().Dy() != 100 {
 		t.Fatalf("cover %v", decoded.Bounds())
+	}
+}
+
+func TestFullscreenSaysOverlayOnly(t *testing.T) {
+	c := newCard()
+	c.mu.Lock()
+	c.src = &recSource{}
+	c.mu.Unlock()
+	dst := image.NewRGBA(image.Rect(0, 0, 400, 240))
+	c.draw(dst, attnFullscreen)
+	if dst.RGBAAt(8, 8).A == 0 {
+		t.Fatal("fullscreen stayed clear")
+	}
+	if dst.RGBAAt(390, 230).A == 0 {
+		t.Fatal("fullscreen missed the plate")
+	}
+}
+
+func TestLiveTrackAsksForOverlay(t *testing.T) {
+	c := newCard()
+	var kinds []int
+	c.attn = func(k int) { kinds = append(kinds, k) }
+	c.mu.Lock()
+	c.src = &recSource{tr: player.Track{ID: "1", Title: "Night", Artist: "fakemink", Status: "Playing"}}
+	c.mu.Unlock()
+	c.syncLive()
+	if len(kinds) != 1 || kinds[0] != attnPermanent {
+		t.Fatalf("show %v", kinds)
+	}
+	c.syncLive()
+	if len(kinds) != 1 {
+		t.Fatalf("same track asked again %v", kinds)
+	}
+	c.mu.Lock()
+	c.src = &recSource{tr: player.Track{ID: "2", Title: "Day", Artist: "x", Status: "Playing"}}
+	c.mu.Unlock()
+	c.syncLive()
+	if len(kinds) != 2 || kinds[1] != attnPermanent {
+		t.Fatalf("next %v", kinds)
+	}
+	c.mu.Lock()
+	c.src = idleSource{}
+	c.mu.Unlock()
+	c.syncLive()
+	if len(kinds) != 3 || kinds[2] != attnRelease {
+		t.Fatalf("release %v", kinds)
+	}
+}
+
+func TestMusicDisabledStaysQuiet(t *testing.T) {
+	cfg.SetOwnRootForTest(t, t.TempDir())
+	if musicSettingsSetBool(musicSetEnabled, 0) != 0 || musicSettingsGetBool(musicSetEnabled) != 0 {
+		t.Fatal(musicSettingsErr)
+	}
+	c := newCard()
+	var kinds []int
+	c.attn = func(k int) { kinds = append(kinds, k) }
+	c.mu.Lock()
+	c.src = &recSource{tr: player.Track{ID: "1", Title: "Night", Artist: "fakemink", Status: "Playing"}}
+	c.mu.Unlock()
+	c.syncLive()
+	if len(kinds) != 0 {
+		t.Fatalf("disabled showed %v", kinds)
+	}
+	if musicSettingsType(musicSetBackend) != 1 || musicSettingsType(musicSetEnabled) != 0 {
+		t.Fatal("setting types")
+	}
+	if musicSettingsLabel(musicSetEnabled) != "Enabled" {
+		t.Fatal(musicSettingsLabel(musicSetEnabled))
 	}
 }
 

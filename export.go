@@ -2,6 +2,7 @@ package main
 
 /*
 #cgo CFLAGS: -I${SRCDIR}/include
+#define CARGADGETD_APP_IMPLEMENT_PLAY
 #include "cargadgetd/cg_app.h"
 #include <stdint.h>
 #include <stdlib.h>
@@ -17,8 +18,17 @@ import (
 var (
 	app       = newCard()
 	musicName = C.CString("Music")
+	musicID   = C.CString("music")
 	iconC     *C.uint8_t
+	gHost     *C.struct_cargadgetd_host
 )
+
+func hostAttention(kind int) {
+	if gHost == nil {
+		return
+	}
+	C.cargadgetd_host_attention(gHost, musicID, C.int(kind))
+}
 
 func ensureIconC() {
 	if iconC != nil {
@@ -49,10 +59,14 @@ func cargadgetd_app_music_icon(w, h *C.int) *C.uint8_t {
 }
 
 //export cargadgetd_app_music_init
-func cargadgetd_app_music_init(_ *C.struct_cargadgetd_host) {}
+func cargadgetd_app_music_init(host *C.struct_cargadgetd_host) {
+	gHost = host
+	app.attn = hostAttention
+	app.startPoll()
+}
 
 //export cargadgetd_app_music_draw
-func cargadgetd_app_music_draw(rgba *C.uint32_t, w, h, stride C.int) {
+func cargadgetd_app_music_draw(rgba *C.uint32_t, w, h, stride, context C.int) {
 	if rgba == nil || w < 1 || h < 1 || stride < w*4 {
 		return
 	}
@@ -62,7 +76,7 @@ func cargadgetd_app_music_draw(rgba *C.uint32_t, w, h, stride C.int) {
 		Stride: int(stride),
 		Rect:   image.Rect(0, 0, int(w), int(h)),
 	}
-	app.draw(dst)
+	app.draw(dst, int(context))
 }
 
 //export cargadgetd_app_music_touch
@@ -187,7 +201,9 @@ func cargadgetd_app_music_settings_enum_values(i C.int) *C.char {
 }
 
 //export cargadgetd_app_music_settings_get_bool
-func cargadgetd_app_music_settings_get_bool(C.int) C.int { return 0 }
+func cargadgetd_app_music_settings_get_bool(i C.int) C.int {
+	return C.int(musicSettingsGetBool(int(i)))
+}
 
 //export cargadgetd_app_music_settings_get_enum
 func cargadgetd_app_music_settings_get_enum(i C.int) *C.char {
@@ -198,7 +214,9 @@ func cargadgetd_app_music_settings_get_enum(i C.int) *C.char {
 func cargadgetd_app_music_settings_get_int(C.int) C.int { return 0 }
 
 //export cargadgetd_app_music_settings_set_bool
-func cargadgetd_app_music_settings_set_bool(C.int, C.int) C.int { return 1 }
+func cargadgetd_app_music_settings_set_bool(i, v C.int) C.int {
+	return C.int(musicSettingsSetBool(int(i), int(v)))
+}
 
 //export cargadgetd_app_music_settings_set_enum
 func cargadgetd_app_music_settings_set_enum(i C.int, v *C.char) C.int {

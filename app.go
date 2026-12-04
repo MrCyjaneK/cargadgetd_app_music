@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"strings"
 	"sync"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -16,7 +17,14 @@ import (
 	"github.com/mrcyjanek/cargadgetd_sdk/fynekit"
 )
 
-const cardH = 110
+const (
+	cardH          = 110
+	attnFullscreen = 0
+	attnOverlay    = 1
+	attnPermanent  = 2
+	attnRelease    = -1
+	overlayOnlyMsg = "This app is overlay only"
+)
 
 var (
 	colFG    = color.NRGBA{R: 232, G: 236, B: 240, A: 255}
@@ -68,6 +76,12 @@ type card struct {
 	sheetArt    *canvas.Image
 	sheetBG     *canvas.Rectangle
 	sheetPause  *widget.Button
+
+	onlyBox  fyne.CanvasObject
+	attn     func(int)
+	liveID   string
+	holding  bool
+	pollOnce sync.Once
 }
 
 func newCard() *card {
@@ -101,7 +115,15 @@ func (c *card) build() fyne.CanvasObject {
 	c.root.Hide()
 	c.sheet = c.buildSheet()
 	c.sheet.Hide()
-	return container.New(&stage{}, c.root, c.sheet)
+	bg := canvas.NewRectangle(color.NRGBA{R: 16, G: 20, B: 24, A: 255})
+	msg := canvas.NewText(overlayOnlyMsg, colFG)
+	msg.Alignment = fyne.TextAlignCenter
+	msg.TextStyle = fyne.TextStyle{Bold: true}
+	msg.TextSize = 28
+	c.onlyBox = container.NewStack(bg, container.NewCenter(msg))
+	c.onlyBox.Hide()
+	stageBody := container.New(&stage{}, c.root, c.sheet)
+	return container.NewStack(stageBody, c.onlyBox)
 }
 
 func mediaButton(icon fyne.Resource, imp widget.Importance, fn func()) *widget.Button {
@@ -213,7 +235,7 @@ func (cardBox) Layout(objs []fyne.CanvasObject, sz fyne.Size) {
 	}
 }
 
-func (c *card) draw(dst *image.RGBA) {
+func (c *card) draw(dst *image.RGBA, context int) {
 	if dst == nil {
 		return
 	}
@@ -221,9 +243,84 @@ func (c *card) draw(dst *image.RGBA) {
 	if cv := c.kit.Canvas(); cv != nil {
 		cv.SetPadded(false)
 	}
+	if context == attnFullscreen {
+		c.showOnly(true)
+		c.kit.Draw(dst)
+		return
+	}
+	c.showOnly(false)
 	tr, q := c.read()
 	c.apply(tr, q)
 	c.kit.Draw(dst)
+}
+
+func (c *card) showOnly(on bool) {
+	if c.onlyBox == nil || c.onlyBox.Visible() == on {
+		return
+	}
+	if on {
+		c.onlyBox.Show()
+	} else {
+		c.onlyBox.Hide()
+	}
+	c.kit.MarkDirty()
+}
+
+func (c *card) startPoll() {
+	c.pollOnce.Do(func() {
+		go func() {
+			t := time.NewTicker(time.Second)
+			defer t.Stop()
+			for range t.C {
+				c.syncLive()
+			}
+		}()
+	})
+}
+
+func (c *card) syncLive() {
+	if !musicEnabled() {
+		c.releaseLive()
+		return
+	}
+	tr, _ := c.read()
+	if !tr.Live() {
+		c.releaseLive()
+		return
+	}
+	id := tr.ID
+	if id == "" {
+		id = tr.Title + "\x00" + tr.Artist
+	}
+	c.mu.Lock()
+	prev := c.liveID
+	c.liveID = id
+	fn := c.attn
+	c.mu.Unlock()
+	if prev == id {
+		return
+	}
+	c.mu.Lock()
+	c.holding = true
+	c.mu.Unlock()
+	if fn != nil {
+		fn(attnPermanent)
+	}
+}
+
+func (c *card) releaseLive() {
+	c.mu.Lock()
+	c.liveID = ""
+	if !c.holding {
+		c.mu.Unlock()
+		return
+	}
+	c.holding = false
+	fn := c.attn
+	c.mu.Unlock()
+	if fn != nil {
+		fn(attnRelease)
+	}
 }
 
 func (c *card) control(cmd string) {
