@@ -321,12 +321,69 @@ func TestNowPlayingSnapshot(t *testing.T) {
 	}
 
 	wide := image.NewNRGBA(image.Rect(0, 0, 400, 100))
-	decoded, err := png.Decode(bytes.NewReader(encodeCover(wide)))
+	decoded, err := png.Decode(bytes.NewReader(encodeCover(wide, 512)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if decoded.Bounds().Dx() != 400 || decoded.Bounds().Dy() != 100 {
 		t.Fatalf("cover %v", decoded.Bounds())
+	}
+}
+
+func TestCoverSettingScalesArt(t *testing.T) {
+	cfg.SetOwnRootForTest(t, t.TempDir())
+	if loadCover() != "512x512" || loadCoverEdge() != 512 {
+		t.Fatalf("default %s %d", loadCover(), loadCoverEdge())
+	}
+	if musicSettingsLabel(musicSetCover) != "Cover" || musicSettingsType(musicSetCover) != 1 {
+		t.Fatal("cover setting")
+	}
+	if musicSettingsGetEnum(musicSetCover) != "512x512" {
+		t.Fatal(musicSettingsGetEnum(musicSetCover))
+	}
+	enums := musicSettingsEnums(musicSetCover)
+	if enums != "2048x2048,1024x1024,512x512,256x256,128x128,64x64,32x32,16x16" {
+		t.Fatal(enums)
+	}
+	if musicSettingsSetEnum(musicSetCover, "nope") == 0 {
+		t.Fatal("accepted unknown cover")
+	}
+	if musicSettingsSetEnum(musicSetCover, "64x64") != 0 {
+		t.Fatal(musicSettingsErr)
+	}
+	if musicSettingsGetEnum(musicSetCover) != "64x64" || loadCoverEdge() != 64 {
+		t.Fatalf("stored %s %d", musicSettingsGetEnum(musicSetCover), loadCoverEdge())
+	}
+
+	big := image.NewNRGBA(image.Rect(0, 0, 800, 400))
+	c := newCard()
+	c.mu.Lock()
+	c.src = &recSource{tr: player.Track{Title: "A", Artist: "B", Status: "Playing", Art: big}}
+	c.mu.Unlock()
+	got, ok := c.nowPlaying()
+	if !ok {
+		t.Fatal("snapshot")
+	}
+	decoded, err := png.Decode(bytes.NewReader(got.PNG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Bounds().Dx() != 64 || decoded.Bounds().Dy() != 32 {
+		t.Fatalf("scaled %v", decoded.Bounds())
+	}
+	if musicSettingsSetEnum(musicSetCover, "32x32") != 0 {
+		t.Fatal(musicSettingsErr)
+	}
+	got, ok = c.nowPlaying()
+	if !ok {
+		t.Fatal("resized snapshot")
+	}
+	decoded, err = png.Decode(bytes.NewReader(got.PNG))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Bounds().Dx() != 32 || decoded.Bounds().Dy() != 16 {
+		t.Fatalf("rescaled %v", decoded.Bounds())
 	}
 }
 

@@ -47,25 +47,26 @@ type card struct {
 	kind string
 	src  player.Source
 
-	root     fyne.CanvasObject
-	title    *canvas.Text
-	artist   *canvas.Text
-	names    *tapPlate
-	coverBG  *canvas.Rectangle
-	coverArt *canvas.Image
-	pauseBtn *widget.Button
-	art      image.Image
-	coverSrc image.Image
-	coverPNG []byte
-	status   string
-	shownID  string
-	queue    []player.QueueTrack
-	queueSig string
-	sheet    fyne.CanvasObject
-	now      fyne.CanvasObject
-	list     *widget.List
-	listPane fyne.CanvasObject
-	sheetOn  bool
+	root      fyne.CanvasObject
+	title     *canvas.Text
+	artist    *canvas.Text
+	names     *tapPlate
+	coverBG   *canvas.Rectangle
+	coverArt  *canvas.Image
+	pauseBtn  *widget.Button
+	art       image.Image
+	coverSrc  image.Image
+	coverEdge int
+	coverPNG  []byte
+	status    string
+	shownID   string
+	queue     []player.QueueTrack
+	queueSig  string
+	sheet     fyne.CanvasObject
+	now       fyne.CanvasObject
+	list      *widget.List
+	listPane  fyne.CanvasObject
+	sheetOn   bool
 
 	sheetTitle  *canvas.Text
 	sheetArtist *canvas.Text

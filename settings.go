@@ -10,6 +10,7 @@ import (
 
 const (
 	musicSetBackend = iota
+	musicSetCover
 	musicSetEnabled
 	musicSetCount
 )
@@ -25,6 +26,8 @@ func musicSettingsLabel(i int) string {
 	switch i {
 	case musicSetBackend:
 		return "Music"
+	case musicSetCover:
+		return "Cover"
 	case musicSetEnabled:
 		return "Enabled"
 	default:
@@ -34,7 +37,7 @@ func musicSettingsLabel(i int) string {
 
 func musicSettingsType(i int) int {
 	switch i {
-	case musicSetBackend:
+	case musicSetBackend, musicSetCover:
 		return 1
 	case musicSetEnabled:
 		return 0
@@ -80,43 +83,60 @@ func musicSettingsSetBool(i, v int) int {
 }
 
 func musicSettingsEnums(i int) string {
-	if i != musicSetBackend {
+	switch i {
+	case musicSetBackend:
+		bs := player.Backends()
+		parts := make([]string, len(bs))
+		for n, b := range bs {
+			parts[n] = b.Label
+		}
+		return strings.Join(parts, ",")
+	case musicSetCover:
+		return strings.Join(coverChoices(), ",")
+	default:
 		return ""
 	}
-	bs := player.Backends()
-	parts := make([]string, len(bs))
-	for i, b := range bs {
-		parts[i] = b.Label
-	}
-	return strings.Join(parts, ",")
 }
 
 func musicSettingsGetEnum(i int) string {
-	if i != musicSetBackend {
+	switch i {
+	case musicSetBackend:
+		app.mu.Lock()
+		kind := app.kind
+		app.mu.Unlock()
+		return player.Label(kind)
+	case musicSetCover:
+		return loadCover()
+	default:
 		return ""
 	}
-	app.mu.Lock()
-	kind := app.kind
-	app.mu.Unlock()
-	return player.Label(kind)
 }
 
 func musicSettingsSetEnum(i int, v string) int {
 	musicClear()
-	if i != musicSetBackend {
+	if musicSettingsType(i) != 1 {
 		return musicFail("not an enum")
 	}
-	ok := false
+	known := false
 	for _, t := range strings.Split(musicSettingsEnums(i), ",") {
 		if t == v {
-			ok = true
+			known = true
 		}
 	}
-	if !ok {
+	if !known {
 		return musicFail("unknown value")
 	}
-	if err := app.setBackend(v); err != nil {
-		return musicFail(err.Error())
+	switch i {
+	case musicSetBackend:
+		if err := app.setBackend(v); err != nil {
+			return musicFail(err.Error())
+		}
+	case musicSetCover:
+		if err := patchCover(v); err != nil {
+			return musicFail(err.Error())
+		}
+	default:
+		return musicFail("not an enum")
 	}
 	return 0
 }
